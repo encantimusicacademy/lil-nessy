@@ -1,0 +1,44 @@
+# A walk through Lil Nessy for tests/run_host.sh: a chord, the wide field, the LOOP page, the arp, the sequencer, a dive
+700 shot
+2200 shot
+3000 keys 0x4880
+3500 shot
+4200 keys 0
+4400 btn 8
+4500 keys 0x24480
+4900 shot
+5600 keys 0
+5700 btn 8
+# TREMOLO, the LOOP page
+5800 enc 6 37
+5900 btn 4
+6700 keys 0x80
+7100 shot
+7800 keys 0
+# SITAR with the arp PENDULUM
+7900 enc 6 -12
+8000 btn 10
+8100 btn 10
+8200 enc 2 2
+8800 keys 0x12480
+10000 shot
+10600 keys 0
+10700 btn 10
+# the sequencer: KOTO on the KOTO sound, PLAY
+10800 enc 6 -19
+10900 btn 11
+11000 btn 11
+11100 enc 2 1
+11200 btn 12
+12800 shot
+13600 btn 12
+13700 btn 11
+# DIVEBOMB: the BEND page, REC held
+13800 enc 6 38
+13900 btn 5
+14100 keys 0x80
+14500 btndown 13
+15200 shot
+16000 btnup 13
+16800 keys 0
+18100 end

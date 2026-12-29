@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lil Nessy for the M-VAVE FM-1</title>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Lil Nessy: one page that plays the firmware (the same C, compiled to WebAssembly) and installs it on an FM-1.
+     Built by web/build.sh from web/page.html. The update protocol (FM-1 USB-MIDI, M-UPGRADE compatible) is
+     Felucca's fm1ota.js and fm1pkg.js, Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments. -->
+<style>
+  :root { --bg: #0b0b0a; --ink: #ece8d8; --mid: #807e74; --dim: #3a3a34; --acid: #d6ff40; --hot: #ff4878; --ice: #6ec8ff; --amber: #ffb03a; }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--ink); font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 14px; font-weight: 400; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
+  h1 b { background: var(--acid); color: #000; padding: 0 6px; font-weight: 700; letter-spacing: .06em; }
+  h1 span { color: var(--mid); }
+  h2 { font-size: 14px; font-weight: 400; color: var(--acid); margin: 36px 0 10px; }
+  h2::before { content: "--[ "; color: var(--dim); } h2::after { content: " ]" "------------------------------------------------------------"; color: var(--dim); white-space: nowrap; }
+  h2 { overflow: hidden; white-space: nowrap; }
+  p, li { color: var(--mid); max-width: 76ch; } p b, li b { color: var(--ink); font-weight: 400; }
+  a { color: var(--ice); }
+  .rig { display: grid; grid-template-columns: minmax(240px, 480px) minmax(280px, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 800px) { .rig { grid-template-columns: 1fr; } }
+  .screen { position: relative; border: 1px solid var(--dim); padding: 8px; background: #000; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; background: #000; }
+  #power { position: absolute; inset: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+           background: #000; color: var(--acid); border: 0; font: inherit; cursor: pointer; white-space: pre; text-align: center; }
+  #power:hover { color: var(--ink); } #power small { color: var(--mid); }
+  #mark { color: var(--ink); font-size: min(2.6vw, 15px); line-height: 1.22; letter-spacing: 0; }
+  button, .enc, label.file { font: inherit; color: var(--ink); background: none; border: 1px solid var(--dim); cursor: pointer; border-radius: 0; }
+  button:focus-visible, .enc:focus-visible, .key:focus-visible { outline: 1px solid var(--acid); outline-offset: 1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .cap { color: var(--dim); margin: 0 0 4px; }
+  .enc { width: 64px; padding: 4px 2px 5px; text-align: center; user-select: none; touch-action: none; cursor: ns-resize; }
+  .enc .dial { display: block; color: var(--mid); white-space: pre; }
+  .enc .name { display: block; font-size: 11px; color: var(--ink); }
+  .enc.k1 .name, .enc.k1 .dial { color: var(--acid); } .enc.k2 .name, .enc.k2 .dial { color: var(--ice); }
+  .enc.k3 .name, .enc.k3 .dial { color: var(--amber); } .enc.k4 .name, .enc.k4 .dial { color: var(--hot); }
+  .btn { min-width: 52px; padding: 5px 6px; font-size: 12px; color: var(--mid); user-select: none; touch-action: none; }
+  .btn.dimlit { color: var(--ink); border-color: var(--mid); }
+  .btn.lit { color: #000; background: var(--acid); border-color: var(--acid); }
+  .btn.held { border-color: var(--ink); }
+  .keys { position: relative; height: 120px; margin-top: 14px; user-select: none; touch-action: none; }
+  .key { position: absolute; top: 0; border: 1px solid var(--dim); font-size: 10px; color: var(--dim); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+  .key.w { height: 120px; background: var(--bg); }
+  .key.b { height: 72px; background: #1b1b18; z-index: 2; border-color: #000; }
+  .key.dimlit { box-shadow: inset 0 -6px 0 var(--dim); }
+  .key.lit { background: var(--acid); color: #000; }
+  .key.down { border-color: var(--ink); }
+  .help { color: var(--mid); font-size: 12px; margin-top: 14px; line-height: 1.7; } .help b { color: var(--ink); font-weight: 400; }
+  .install button, label.file { padding: 6px 12px; } .install button:disabled { color: var(--dim); cursor: default; }
+  .install button.go:not(:disabled) { border-color: var(--acid); color: var(--acid); }
+  #log { white-space: pre-wrap; color: var(--mid); border-left: 1px solid var(--dim); padding: 2px 0 2px 12px; min-height: 3em; margin-top: 12px; }
+  #log .bad { color: var(--hot); } #log .ok { color: var(--acid); }
+  input[type=file] { display: none; }
+  .warn { color: var(--amber); }
+  footer { color: var(--dim); margin-top: 40px; font-size: 12px; } footer a { color: var(--mid); }
+  #manbtn { margin-left: auto; background: none; border: 1px solid var(--dim); color: var(--acid); font: inherit; padding: 0 8px; cursor: pointer; }
+  #manbtn:hover, #manclose:hover { border-color: var(--acid); }
+  #manual { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: #0b0b0a; border-left: 1px solid var(--acid);
+            display: flex; flex-direction: column; z-index: 20; box-shadow: -18px 0 40px #000c; }
+  #manual[hidden] { display: none; }
+  #manual header { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px 8px; }
+  #manual header b { background: var(--acid); color: #000; padding: 0 6px; letter-spacing: .06em; }
+  #manual header span { color: var(--mid); flex: 1; }
+  #manclose { background: none; border: 1px solid var(--dim); color: var(--ink); font: inherit; cursor: pointer; }
+  #manual nav { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0 14px 10px; border-bottom: 1px solid var(--dim); }
+  #manual nav a { color: var(--ice); text-decoration: none; border: 1px solid var(--dim); padding: 0 6px; font-size: 12px; }
+  #manual nav a:hover { border-color: var(--ice); }
+  .manbody { overflow-y: auto; padding: 4px 14px 40px; scroll-behavior: smooth; }
+  .manbody h3 { font-size: 14px; font-weight: 400; color: var(--acid); margin: 22px 0 6px; }
+  .manbody h3::before { content: "[ "; color: var(--dim); } .manbody h3::after { content: " ]"; color: var(--dim); }
+  .manbody table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  .manbody th { text-align: left; color: var(--dim); font-weight: 400; padding: 2px 8px 2px 0; }
+  .manbody td { vertical-align: top; padding: 5px 8px 5px 0; border-top: 1px solid #1c1c19; color: var(--mid); }
+  .manbody td:nth-child(2) { color: var(--ink); white-space: nowrap; } .manbody td:nth-child(3) { color: var(--amber); }
+  .manbody table.two td:first-child, .manbody td:first-child:nth-last-child(2) { color: var(--ink); }
+  .manbody code { color: var(--acid); }
+  .refs { list-style: none; padding: 0; margin: 0; } .refs li { max-width: 84ch; padding-left: 2.5ch; text-indent: -2.5ch; margin: 0 0 10px; color: var(--ink); }
+  .refs li span { display: block; text-indent: 0; color: var(--mid); } .refs li i { font-style: italic; }
+</style>
+</head>
+<body>
+<main>
+<h1><b>LIL NESSY</b> <span>a finite-difference string for the M-VAVE FM-1</span> <span id="ver"></span><button id="manbtn" title="Open the manual beside the synth (?)">[ ? MANUAL ]</button></h1>
+
+<div class="rig">
+  <div>
+    <div class="screen">
+      <canvas id="lcd" width="240" height="240" aria-label="The FM-1's screen"></canvas>
+      <button id="power"><span id="mark"></span><span>[ &gt; POWER ON ]</span><small>the firmware itself, running in this page</small></button>
+    </div>
+    <div class="keys" id="keys" aria-label="The FM-1's 27 keys, F3 to G5"></div>
+  </div>
+
+  <div>
+    <p class="cap">turn: drag up or down, scroll, or arrow keys when focused</p>
+    <div class="row" id="encs"></div>
+    <p class="cap">pages</p>
+    <div class="row" id="btnA"></div>
+    <p class="cap">play</p>
+    <div class="row" id="btnB"></div>
+    <div class="help">
+      <b>keys</b> A W S E D F T G Y H U J K O L P play C4 up; Z X octave<br>
+      <b>PRESETS</b> up / down arrows: 48 strings<br>
+      <b>PEG</b> left / right arrows: retune -60..+60 semitones<br>
+      <b>REC</b> (or B) sequencer playing: record. Arp on: hold. Both on / off.<br>
+      Otherwise hold it for the whammy, tap it for the peg back to 0<br>
+      <b>HOME SEL ENV LFO FX</b> the five sound pages; KNOB 1-4 are the page's four values<br>
+      <b>ENV</b> is LOOP: the exciter's envelope going round while a key is held<br>
+      <b>ARP</b> opens its page, <b>ARP</b> again turns it on. Hold keys<br>
+      <b>SEQ</b> the same; then <b>PLAY</b> (space). A key sets the root<br>
+      <b>EDIT</b> click: vibrato rate, twang envelope, voices (1 is MONO). Again: just intonation, detune. Again: back<br>
+      Shift is EDIT held: knobs move in fine steps, PEG in octaves, on SEQ a white key toggles its step<br>
+      <b>HOME</b> twice: the field over the whole screen<br>
+      <b>SAVE</b> then PRESETS picks a user place, SAVE again writes<br>
+      <b>?</b> or M: the manual, every knob on every page (Esc closes)
+    </div>
+    <p class="cap" id="midiline" style="margin-top:14px"></p>
+  </div>
+</div>
+
+<h2>install on your FM-1</h2>
+<div class="install">
+  <p id="fwline"></p>
+  <ol>
+    <li>Use <b>Chrome or Edge</b> on a computer, with this page opened from a file or a web address (not inside another app's preview).</li>
+    <li>The FM-1 should be running <b>M-VAVE V15 or later</b>, or any community firmware. Save what you want to keep from the firmware that is on it now: another firmware's projects do not carry over.</li>
+    <li>Connect the FM-1 with a <b>USB data cable</b>, straight to the computer. Close other apps that use MIDI.</li>
+    <li>Press Install, allow MIDI with SysEx when the browser asks, and <b>leave the cable in</b> until it says done (about a minute).</li>
+  </ol>
+  <div class="row">
+    <label class="file" id="pick" tabindex="0">choose a .fwsc file<input type="file" id="file" accept=".fwsc,.ufw,application/octet-stream"></label>
+    <button class="go" id="go" disabled>Install</button>
+    <button id="resume" disabled title="If an install was cut off, the FM-1 waits in update mode: this finishes it">Finish a cut-off install</button>
+  </div>
+  <div id="log" role="status" aria-live="polite"></div>
+  <p class="warn">Lil Nessy has run in the simulator only so far. It has not been on an FM-1 yet: installing it is at your own risk.</p>
+  <p>Getting back: hold <b>OCT-</b> while switching on for the USB rescue, then install any firmware from here or from the
+  <a href="https://thefirmwarehub.com" target="_blank" rel="noopener">FM-1 Firmware Hub</a>, which also restores M-VAVE's V15.</p>
+</div>
+
+<h2>sources</h2>
+<p>Lil Nessy is not NESS and runs none of its code. Its string is the same kind of finite-difference scheme that NESS's string models are built on, written again from the equation and cut down to fit this chip: losses split off from the main step, grids of 6 to 32 intervals, half the sample rate or less. What it takes from where:</p>
+<ul class="refs">
+<li>Bensa, Julien, Stefan Bilbao, Richard Kronland-Martinet, and Julius O. Smith III. &ldquo;The Simulation of Piano String Vibration: From Physical Models to Finite Difference Schemes and Digital Waveguides.&rdquo; <i>Journal of the Acoustical Society of America</i> 114, no. 2 (2003): 1095&ndash;1107. <a href="https://doi.org/10.1121/1.1587146">https://doi.org/10.1121/1.1587146</a>.<span>The stiff string equation with a loss that grows with frequency, second order in time.</span></li>
+<li>Bilbao, Stefan. <i>Numerical Sound Synthesis: Finite Difference Schemes and Simulation in Musical Acoustics</i>. Chichester: John Wiley &amp; Sons, 2009.<span>The explicit scheme for the stiff, lossy string (ch. 7), its stability condition and its dispersion relation, from which the tuning is solved.</span></li>
+<li>Bilbao, Stefan, Charlotte Desvages, Michele Ducceschi, Brian Hamilton, Reginald Harrison-Harsley, Alberto Torin, and Craig J. Webb. &ldquo;Physical Modeling, Algorithms, and Sound Synthesis: The NESS Project.&rdquo; <i>Computer Music Journal</i> 43, no. 2/3 (2019): 15&ndash;30. <a href="https://doi.org/10.1162/comj_a_00516">https://doi.org/10.1162/comj_a_00516</a>.<span>The project whose string models Lil Nessy's string is a cut-down relative of.</span></li>
+<li>Carlos, Wendy. &ldquo;Tuning: At the Crossroads.&rdquo; <i>Computer Music Journal</i> 11, no. 1 (1987): 29&ndash;43. <a href="https://doi.org/10.2307/3680176">https://doi.org/10.2307/3680176</a>.<span>The harmonic scale: the HARMON tuning.</span></li>
+<li>Edinburgh Acoustics and Audio Group. <i>ness</i>. GitHub repository. Accessed December 29, 2026. <a href="https://github.com/Edinburgh-Acoustics-and-Audio-Group/ness">https://github.com/Edinburgh-Acoustics-and-Audio-Group/ness</a>.<span>Read for reference. None of its code is in this firmware.</span></li>
+<li>Gann, Kyle. &ldquo;La Monte Young&rsquo;s <i>The Well-Tuned Piano</i>.&rdquo; <i>Perspectives of New Music</i> 31, no. 1 (1993): 134&ndash;162.<span>The ratios of the WTP tuning and the keys they fall on.</span></li>
+<li>Grady, Kraig. &ldquo;Centaur.&rdquo; Anaphoria. Accessed December 29, 2026. <a href="https://anaphoria.com/centaur.html">https://anaphoria.com/centaur.html</a>.<span>The 7-LIM tuning.</span></li>
+</ul>
+
+<footer>
+  Lil Nessy is free software, GPL-3.0-only, no warranty. Built on <a href="https://github.com/zvenson/dinghy">Dinghy</a> (zvenson),
+  <a href="https://github.com/hugelton/Felucca">Felucca</a> (Leo Kuroshita, Hügelton Instruments) and
+  <a href="https://github.com/isod89/sloop-fm1">SLOOP</a> (isod89). Type: Terminus (SIL OFL 1.1). Not made or endorsed by M-VAVE.
+</footer>
+</main>
+<!--MANUAL-->
+
+<script>
+"use strict";
+const WASM_B64 = "/*WASM*/";
+const FW_B64 = "/*FWSC*/";               // the built package, when web/build.sh found one
+const VERSION = "/*VERSION*/";
+const MARK = /*MARK*/[];                  // the maker's mark as the firmware shows it (firmware/src/pk_art.h)
+const $ = (id) => document.getElementById(id);
+$("ver").textContent = "v" + VERSION;
+$("mark").textContent = MARK.join("\n");
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/* ---------- the panel ---------- */
+// buttons and encoders by the firmware's ids (firmware/src/platform.c)
+const BTN = { "OCT-": 0, "OCT+": 1, FX: 2, SEL: 3, ENV: 4, LFO: 5, EDIT: 6, GLO: 7, HOME: 8, SAVE: 9, ARP: 10, SEQ: 11, PLAY: 12, REC: 13 };
+const ENC = [["SELECT", 0, "tempo"], ["PEG", 1, "algorithm"], ["PRESETS", 6, "sound"], ["KNOB 1", 2, "k1"], ["KNOB 2", 3, "k2"], ["KNOB 3", 4, "k3"], ["KNOB 4", 5, "k4"]];
+let ex = null, mem = null, keyMask = 0, pointerKeys = new Map(), typedKeys = new Map();
+const call = (f, ...a) => { if (ex) ex[f](...a); };
+const DIAL = ["( | )", "( / )", "( - )", "( \\ )"];
+
+for (const [name, id, kind] of ENC) {
+  const e = document.createElement("div");
+  e.className = "enc " + (kind.startsWith("k") ? kind : "");
+  e.tabIndex = 0; e.setAttribute("role", "slider"); e.setAttribute("aria-label", name);
+  e.innerHTML = `<span class="dial">${DIAL[0]}</span><span class="name">${name}</span>`;
+  let pos = 0, acc = 0, lastY = null;
+  const turn = (n) => { if (!n) return; pos += n; e.firstChild.textContent = DIAL[((pos % 4) + 4) % 4]; call("web_enc", id, n); };
+  e.addEventListener("pointerdown", (ev) => { lastY = ev.clientY; acc = 0; e.setPointerCapture(ev.pointerId); ev.preventDefault(); });
+  e.addEventListener("pointermove", (ev) => { if (lastY === null) return; acc += lastY - ev.clientY; lastY = ev.clientY; const n = Math.trunc(acc / 9); acc -= n * 9; turn(n); });
+  const end = () => { lastY = null; };
+  e.addEventListener("pointerup", end); e.addEventListener("pointercancel", end);
+  e.addEventListener("wheel", (ev) => { ev.preventDefault(); turn(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
+  e.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowUp" || ev.key === "ArrowRight") { turn(1); ev.preventDefault(); ev.stopPropagation(); }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowLeft") { turn(-1); ev.preventDefault(); ev.stopPropagation(); }
+  });
+  e.turn = turn; e.dataset.enc = name;
+  $("encs").appendChild(e);
+}
+const encEl = (name) => document.querySelector(`[data-enc="${name}"]`);
+
+const btnEls = {};
+function addBtn(parent, name) {
+  const b = document.createElement("button");
+  b.className = "btn"; b.textContent = name; b.dataset.id = BTN[name];
+  const set = (down) => { b.classList.toggle("held", down); call("web_button", BTN[name], down ? 1 : 0); };
+  // (EDIT held together with something else: a mouse cannot hold two things, so Shift is EDIT held)
+  b.addEventListener("pointerdown", (ev) => { b.setPointerCapture(ev.pointerId); set(true); ev.preventDefault(); });
+  b.addEventListener("pointerup", () => set(false)); b.addEventListener("pointercancel", () => set(false));
+  b.addEventListener("keydown", (ev) => { if ((ev.key === " " || ev.key === "Enter") && !ev.repeat) { set(true); ev.preventDefault(); ev.stopPropagation(); } });
+  b.addEventListener("keyup", (ev) => { if (ev.key === " " || ev.key === "Enter") { set(false); ev.preventDefault(); ev.stopPropagation(); } });
+  btnEls[BTN[name]] = b; b.press = set;
+  parent.appendChild(b);
+}
+["HOME", "SEL", "ENV", "LFO", "FX", "ARP", "SEQ", "GLO"].forEach((n) => addBtn($("btnA"), n));
+["PLAY", "REC", "EDIT", "SAVE", "OCT-", "OCT+"].forEach((n) => addBtn($("btnB"), n));
+
+// 27 keys, F3 (key 0) to G5
+const keyEls = [];
+(() => {
+  const isBlack = (k) => [1, 3, 6, 8, 10].includes((k + 5) % 12);   // key 0 = F
+  const NAMES = ["F", "", "G", "", "A", "", "B", "C", "", "D", "", "E"];
+  const whites = []; for (let k = 0; k < 27; k++) if (!isBlack(k)) whites.push(k);
+  const W = 100 / whites.length;
+  let wi = 0;
+  for (let k = 0; k < 27; k++) {
+    const d = document.createElement("div");
+    d.className = "key " + (isBlack(k) ? "b" : "w"); d.dataset.k = k;
+    if (isBlack(k)) { d.style.left = (wi * W - W * 0.3) + "%"; d.style.width = (W * 0.6) + "%"; }
+    else { d.style.left = (wi * W) + "%"; d.style.width = W + "%"; d.textContent = NAMES[k % 12] === "C" ? "C" + (4 + Math.floor((k - 7) / 12)) : ""; wi++; }
+    $("keys").appendChild(d); keyEls.push(d);
+  }
+})();
+function pushKeys() {
+  let m = 0;
+  for (const k of pointerKeys.values()) m |= 1 << k;
+  for (const k of typedKeys.values()) if (k >= 0 && k < 27) m |= 1 << k;
+  keyMask = m >>> 0;
+  keyEls.forEach((d, k) => d.classList.toggle("down", !!(m >> k & 1)));
+  call("web_keys", keyMask);
+}
+const keyAt = (ev) => { const el = document.elementFromPoint(ev.clientX, ev.clientY); return el && el.dataset && el.dataset.k !== undefined ? +el.dataset.k : -1; };
+$("keys").addEventListener("pointerdown", (ev) => { const k = keyAt(ev); if (k >= 0) { pointerKeys.set(ev.pointerId, k); $("keys").setPointerCapture(ev.pointerId); pushKeys(); } ev.preventDefault(); });
+$("keys").addEventListener("pointermove", (ev) => { if (!pointerKeys.has(ev.pointerId)) return; const k = keyAt(ev); if (k >= 0 && k !== pointerKeys.get(ev.pointerId)) { pointerKeys.set(ev.pointerId, k); pushKeys(); } });
+const keyUp = (ev) => { if (pointerKeys.delete(ev.pointerId)) pushKeys(); };
+$("keys").addEventListener("pointerup", keyUp); $("keys").addEventListener("pointercancel", keyUp);
+
+// the manual: a panel on the same page, beside the synth, which stays playable while it is open
+const manual = $("manual");
+function manualShow(on) { manual.hidden = !on; $("manbtn").textContent = on ? "[ x MANUAL ]" : "[ ? MANUAL ]"; }
+$("manbtn").addEventListener("click", () => manualShow(manual.hidden));
+$("manclose").addEventListener("click", () => manualShow(false));
+manual.querySelectorAll("nav a").forEach((a) => a.addEventListener("click", (ev) => {
+  ev.preventDefault(); manual.querySelector(a.getAttribute("href")).scrollIntoView({ block: "start" }); }));
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "?" || ev.key === "m" || ev.key === "M") manualShow(manual.hidden);
+  else if (ev.key === "Escape" && !manual.hidden) manualShow(false);
+});
+
+// the computer's keyboard
+const TYPE_NOTE = { a: 7, w: 8, s: 9, e: 10, d: 11, f: 12, t: 13, g: 14, y: 15, h: 16, u: 17, j: 18, k: 19, o: 20, l: 21, p: 22, ";": 23, "'": 24 };
+document.addEventListener("keydown", (ev) => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.target.tagName === "INPUT") return;
+  const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+  if (k === "Shift") { if (!ev.repeat) btnEls[BTN.EDIT].press(true); return; }
+  if (k in TYPE_NOTE) { if (!ev.repeat) { typedKeys.set(k, TYPE_NOTE[k]); pushKeys(); } ev.preventDefault(); return; }
+  if (ev.repeat && (k === " " || k === "b")) { ev.preventDefault(); return; }
+  if (k === " ") { btnEls[BTN.PLAY].press(true); ev.preventDefault(); }
+  else if (k === "b") btnEls[BTN.REC].press(true);
+  else if (k === "z") { btnEls[BTN["OCT-"]].press(true); setTimeout(() => btnEls[BTN["OCT-"]].press(false), 60); }
+  else if (k === "x") { btnEls[BTN["OCT+"]].press(true); setTimeout(() => btnEls[BTN["OCT+"]].press(false), 60); }
+  else if (k === "ArrowUp") { encEl("PRESETS").turn(1); ev.preventDefault(); }
+  else if (k === "ArrowDown") { encEl("PRESETS").turn(-1); ev.preventDefault(); }
+  else if (k === "ArrowRight") { encEl("PEG").turn(1); ev.preventDefault(); }
+  else if (k === "ArrowLeft") { encEl("PEG").turn(-1); ev.preventDefault(); }
+});
+document.addEventListener("keyup", (ev) => {
+  const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+  if (typedKeys.delete(k)) pushKeys();
+  if (k === " ") btnEls[BTN.PLAY].press(false);
+  if (k === "b") btnEls[BTN.REC].press(false);
+  if (k === "Shift") btnEls[BTN.EDIT].press(false);
+});
+window.addEventListener("blur", () => { typedKeys.clear(); pointerKeys.clear(); pushKeys(); });
+
+/* ---------- the firmware ---------- */
+const lcd = $("lcd").getContext("2d");
+const img = lcd.createImageData(240, 240);
+let fbGen = -1, storeGen = 0, ctx = null;
+const STORE_KEY = "pluckd-fd-store-1";
+
+function drawScreen() {
+  requestAnimationFrame(drawScreen);
+  if (!ex) return;
+  const g = ex.web_fb_gen();
+  if (g !== fbGen) {
+    fbGen = g;
+    const fb = new Uint16Array(mem.buffer, ex.web_fb(), 240 * 240), px = img.data;
+    for (let i = 0, j = 0; i < fb.length; i++, j += 4) {
+      const c = fb[i];
+      px[j] = (c >> 11) * 255 / 31; px[j + 1] = (c >> 5 & 63) * 255 / 63; px[j + 2] = (c & 31) * 255 / 31; px[j + 3] = 255;
+    }
+    lcd.putImageData(img, 0, 0);
+  }
+  const bl = ex.web_leds(0), kl = ex.web_leds(1), bd = ex.web_leds(2), kd = ex.web_leds(3);
+  for (const id in btnEls) { btnEls[id].classList.toggle("lit", !!(bl >> id & 1)); btnEls[id].classList.toggle("dimlit", !!(bd >> id & 1) && !(bl >> id & 1)); }
+  keyEls.forEach((d, k) => { d.classList.toggle("lit", !!(kl >> k & 1)); d.classList.toggle("dimlit", !!(kd >> k & 1) && !(kl >> k & 1)); });
+  const sg = ex.web_store_gen();
+  if (sg !== storeGen) {                         // what the firmware saved: kept for the next visit, when the browser lets us
+    storeGen = sg;
+    try { localStorage.setItem(STORE_KEY, btoa(String.fromCharCode(...new Uint8Array(mem.buffer, ex.web_store(), ex.web_store_size())))); } catch (_) {}
+  }
+  for (let m; (m = ex.web_midi_out());) midiOut(m >> 16, m >> 8 & 127, m & 127);
+}
+
+async function powerOn() {
+  $("power").disabled = true;
+  try {
+    const { instance } = await WebAssembly.instantiate(b64(WASM_B64), {});
+    const x = instance.exports;
+    try {
+      const saved = localStorage.getItem(STORE_KEY);
+      if (saved) { const b = b64(saved); if (b.length === x.web_store_size()) new Uint8Array(x.memory.buffer, x.web_store(), b.length).set(b); }
+    } catch (_) {}
+    x.web_boot();
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: "interactive" });
+    const node = ctx.createScriptProcessor(1024, 0, 2), gain = ctx.createGain();
+    gain.gain.value = 0.8;
+    const ratio = 44100 / ctx.sampleRate;        // a context that refused 44.1 kHz: read the firmware's frames at their own pace
+    let hold = [0, 0], frac = 1, bufL = null, bufR = null, at = 0, have = 0;
+    node.onaudioprocess = (ev) => {
+      const L = ev.outputBuffer.getChannelData(0), R = ev.outputBuffer.getChannelData(1), n = L.length;
+      if (ratio === 1) {
+        x.web_render(n);
+        L.set(new Float32Array(x.memory.buffer, x.web_out_l(), n)); R.set(new Float32Array(x.memory.buffer, x.web_out_r(), n));
+        return;
+      }
+      for (let i = 0; i < n; i++) {
+        while (frac >= 1) {
+          if (at >= have) { x.web_render(512); bufL = new Float32Array(x.memory.buffer, x.web_out_l(), 512); bufR = new Float32Array(x.memory.buffer, x.web_out_r(), 512); at = 0; have = 512; }
+          hold = [bufL[at], bufR[at]]; at++; frac -= 1;
+        }
+        L[i] = hold[0]; R[i] = hold[1]; frac += ratio;
+      }
+    };
+    node.connect(gain); gain.connect(ctx.destination);
+    await ctx.resume();
+    ex = x; mem = x.memory;
+    call("web_keys", keyMask);
+    $("power").style.display = "none";
+  } catch (e) {
+    $("power").disabled = false;
+    $("power").textContent = "could not start: " + e.message;
+  }
+}
+$("power").addEventListener("click", powerOn);
+requestAnimationFrame(drawScreen);
+
+/* ---------- a MIDI keyboard, if there is one (no SysEx asked for here) ---------- */
+let midiAccess = null;
+function midiOut() {}
+if (navigator.requestMIDIAccess) {
+  const line = $("midiline"), b = document.createElement("button");
+  b.className = "btn"; b.textContent = "use a MIDI keyboard";
+  b.addEventListener("click", async () => {
+    try {
+      midiAccess = await navigator.requestMIDIAccess();
+      const hook = () => { let n = 0; for (const i of midiAccess.inputs.values()) { n++; i.onmidimessage = (ev) => { const d = ev.data; if (d[0] < 0xF0 && d.length >= 2) call("web_midi", d[0], d[1], d[2] || 0); }; } line.textContent = n ? `MIDI in: ${n} port${n > 1 ? "s" : ""}` : "MIDI in: no port found"; };
+      midiAccess.onstatechange = hook; hook();
+    } catch (e) { line.textContent = "MIDI in: not allowed"; }
+  });
+  line.appendChild(b);
+}
+
+/* ---------- install: Felucca's fm1pkg.js and fm1ota.js (GPL-3.0-only, Copyright (C) 2026 Leo Kuroshita) ---------- */
+const BLOCKS = 20, BLK = 0x30, KEEP = 0x2F;
+function productOf(fwsc) {
+  if (fwsc.length < BLOCKS * BLK) throw new Error("not an FM-1 package (too short)");
+  let s = "";
+  for (let i = 0; i < BLOCKS; i++) { const m = fwsc[i * BLK + KEEP]; if (m !== 0x7D) s += String.fromCharCode((m - i - 1) & 0xFF); }
+  return s;
+}
+function logicalImage(fwsc) {
+  const out = new Uint8Array(fwsc.length - BLOCKS);
+  for (let i = 0; i < BLOCKS; i++) out.set(fwsc.subarray(i * BLK, i * BLK + KEEP), i * KEEP);
+  out.set(fwsc.subarray(BLOCKS * BLK), BLOCKS * KEEP);
+  return out;
+}
+const HS_QUERY = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+const HS_FULL = [0xF0, 0x00, 0x32, 0x45, 0x08, 0x00, 0x00, 0x40, 0x00, 0x7E, 0x01, 0xF7];
+const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
+const MAXDATA = 512;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const IS_OTA = (id) => /^ota-/i.test(id.model);
+function fail(code, msg, detail = "") { const e = new Error(msg); e.code = code; e.detail = detail; return e; }
+function pack7(data) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of data) { acc |= b << nb; nb += 8; while (nb >= 7) { out.push(acc & 0x7F); acc >>>= 7; nb -= 7; } }
+  if (nb) out.push(acc & 0x7F);
+  return out;
+}
+function unpack7(s) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>>= 8; nb -= 8; } }
+  return out;
+}
+function response(addr, data, fl = 0) {
+  const len = data.length;
+  const body = [0x00, 0x59, 0x30, (len + 8) & 0xFF, ((len + 8) >> 8) & 0xFF, 0, fl,
+    addr & 0xFF, (addr >>> 8) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 24) & 0xFF, len & 0xFF, (len >> 8) & 0xFF, 0, ...data];
+  let s = 0;
+  for (let i = 6; i < body.length; i++) s += body[i];
+  body.push(~s & 0xFF);
+  return [0xF0, ...pack7(body), 0xF7];
+}
+function parseRequest(pkt) {
+  if (pkt[0] !== 0xF0 || pkt[pkt.length - 1] !== 0xF7) return null;
+  const u = unpack7(pkt.slice(1, -1));
+  if (u.length !== 15 || u[0] !== 0 || u[1] !== 0x59 || u[2] !== 0x30) return null;
+  let s = 0;
+  for (let i = 6; i < 14; i++) s += u[i];
+  if ((~s & 0xFF) !== u[14]) return null;
+  return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
+}
+function parseIdentity(pkt) {
+  const d = unpack7(pkt.slice(1, -1));
+  if (d.length !== 34 || d[0] !== 0 || d[1] !== 0x59 || d[2] !== 0x11) return null;
+  const z = d.indexOf(0, 6);
+  const txt = String.fromCharCode(...d.slice(6, z < 0 || z > 33 ? 33 : z));
+  const m = /^([^_]+)_(\d+)$/.exec(txt);
+  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10) } : null;
+}
+class Link {
+  constructor(input, output) {
+    this.input = input; this.output = output; this.q = []; this.waiter = null;
+    input.onmidimessage = (ev) => {
+      if (ev.data[0] !== 0xF0) return;
+      this.q.push(Array.from(ev.data));
+      if (this.waiter) { const w = this.waiter; this.waiter = null; w(); }
+    };
+  }
+  get lost() { return this.input.state === "disconnected" || this.output.state === "disconnected"; }
+  send(bytes) { try { this.output.send(bytes); return true; } catch (_) { return false; } }
+  drain() { this.q.length = 0; }
+  async read(ms) {
+    if (!this.q.length) {
+      let tm;
+      await Promise.race([new Promise((r) => { this.waiter = r; }), new Promise((r) => { tm = setTimeout(r, ms); })]);
+      clearTimeout(tm);
+      this.waiter = null;
+    }
+    return this.q.shift() || null;
+  }
+  close() { this.input.onmidimessage = null; }
+}
+async function ask(link, query, ms) {
+  if (!link.send(query)) return false;
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const p = await link.read(end - Date.now());
+    if (!p) break;
+    const id = parseIdentity(p);
+    if (id) return id;
+  }
+  return null;
+}
+async function handshake(link, tries = 3) {
+  link.drain();
+  for (let t = 0; t < tries; t++) {
+    const id = await ask(link, HS_QUERY, 1000);
+    if (id === false) return null;
+    if (id === null) continue;
+    if (IS_OTA(id) || !/^[^_]+_\d{3}$/.test(id.text)) return id;
+    const full = await ask(link, HS_FULL, 600);
+    return full && full.model === id.model && full.text.startsWith(id.text) ? full : id;
+  }
+  return null;
+}
+class Updater {
+  constructor(access) { this.access = access; }
+  async find(filter) {
+    const outs = [...this.access.outputs.values()];
+    for (const input of this.access.inputs.values()) {
+      if (input.state === "disconnected") continue;
+      if (!/fm-1|felucca|ota|composite|sinco|usb-midi|lilnessy|dinghy/i.test(input.name || "")) continue;   // never probe other gear
+      const output = outs.find((o) => o.name === input.name) || (outs.length === 1 ? outs[0] : null);
+      if (!output) continue;
+      try { await input.open(); await output.open(); } catch (_) { continue; }
+      const link = new Link(input, output);
+      const id = await handshake(link, 2);
+      if (id && (!filter || filter(id))) return { link, id, name: input.name };
+      link.close();
+    }
+    return null;
+  }
+  async waitFor(filter, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const dev = await this.find(filter); if (dev) return dev; await sleep(1000); }
+    return null;
+  }
+  async serve(link, image, finishAddr, idleMs, onProgress) {
+    let served = 0, last = Date.now();
+    for (;;) {
+      const pkt = await link.read(1000);
+      if (!pkt) {
+        if (link.lost) return { served, finished: false, lost: true };
+        if (Date.now() - last > idleMs) return { served, finished: false };
+        continue;
+      }
+      const r = parseRequest(pkt);
+      if (!r) continue;
+      last = Date.now();
+      if (r.addr === 0xE0000000 || r.addr === 0xF0000000) {
+        link.send(response(r.addr, [...new TextEncoder().encode("success"), 0]));
+        if (r.addr === finishAddr) return { served, finished: true };
+        continue;
+      }
+      if (r.len > MAXDATA || r.addr + r.len > image.length) throw fail("badreq", `bad request ${r.addr.toString(16)}+${r.len}`);
+      await sleep(10);
+      if (!link.send(response(r.addr, Array.from(image.subarray(r.addr, r.addr + r.len)), r.fl))) return { served, finished: false, lost: true };
+      served++;
+      if (onProgress) onProgress(served, r.addr);
+    }
+  }
+  async install(image, product, onStep) {
+    const step = onStep || (() => {});
+    const dev = await this.find((id) => !IS_OTA(id));
+    if (!dev) throw fail("notfound", "FM-1 not found. Check the USB cable (a data cable), close other apps that use MIDI, and press Install again.");
+    const [model] = product.split("_");
+    if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
+    step("start", dev.id.text);
+    dev.link.send(UPGRADE);
+    await sleep(2000);
+    const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
+    dev.link.close();
+    if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
+    step("loader");
+    await sleep(3000);
+    const ota = await this.waitFor(IS_OTA, 30000);
+    if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press \"Finish a cut-off install\": the FM-1 stays in update mode until it is finished.");
+    const s2 = await this.write(ota, image, step);
+    if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press "Finish a cut-off install".`);
+    step("reboot");
+    await sleep(3000);
+    const back = await this.waitFor((id) => !IS_OTA(id), 40000);
+    if (!back) throw fail("noreturn", "the FM-1 did not come back: switch it off and on");
+    back.link.close();
+    if (back.id.text !== product && !back.id.text.startsWith(product)) throw fail("mismatch", `written, but the FM-1 reports ${back.id.text}`, back.id.text);
+    step("done", back.id.text);
+    return back.id.text;
+  }
+  async write(ota, image, step) {
+    ota.link.send(UPGRADE);
+    await sleep(2000);
+    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
+    ota.link.close();
+    return s2;
+  }
+  async resume(image, onStep) {
+    const ota = await this.find(IS_OTA);
+    if (!ota) return false;
+    return (await this.write(ota, image, onStep || (() => {}))).finished;
+  }
+}
+
+/* ---------- the install's page ---------- */
+let pkg = null, product = "", writing = false;
+const logEl = $("log");
+function say(txt, cls) { const d = document.createElement("div"); if (cls) d.className = cls; d.textContent = txt; logEl.appendChild(d); return d; }
+function takePackage(bytes, what) {
+  try {
+    const p = productOf(bytes);
+    if (!/^FM-1_/.test(p)) throw new Error(`this package is for "${p}", not an FM-1`);
+    pkg = logicalImage(bytes); product = p;
+    $("fwline").innerHTML = `Ready to install: <b>${what}</b>, package identity <b>${p}</b>, ${bytes.length.toLocaleString()} bytes.`;
+    $("go").disabled = $("resume").disabled = !navigator.requestMIDIAccess;
+    if (!navigator.requestMIDIAccess) say("This browser has no Web MIDI. Open the page in Chrome or Edge.", "bad");
+  } catch (e) { pkg = null; say("That file is not an FM-1 package: " + e.message, "bad"); }
+}
+if (FW_B64 && FW_B64.length > 100) { takePackage(b64(FW_B64), "Lil Nessy " + VERSION + " (built into this page)"); $("pick").firstChild.textContent = "or choose another .fwsc"; }
+else $("fwline").innerHTML = "This copy of the page carries the playable firmware but <b>no built package</b>: the FM-1 build needs JieLi's compiler, which the README explains. Build <b>lilnessy.fwsc</b> (or let GitHub build it), then choose it here, or run web/build.sh again to bake it in.";
+$("file").addEventListener("change", async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (f) takePackage(new Uint8Array(await f.arrayBuffer()), f.name);
+});
+$("pick").addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { $("file").click(); ev.preventDefault(); } });
+window.addEventListener("beforeunload", (ev) => { if (writing) { ev.preventDefault(); ev.returnValue = "Writing. Do not close the page."; } });
+
+async function run(resume) {
+  if (!pkg || writing) return;
+  let access, line = null;
+  logEl.textContent = "";
+  try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (_) { say("MIDI with SysEx was not allowed. Allow it in the site settings (address bar) and press the button again. Inside an embedded preview it is never allowed: open the page itself.", "bad"); return; }
+  const total = Math.ceil(pkg.length / MAXDATA);
+  const step = (what, arg) => {
+    if (what === "start") say(`Found ${arg}. Starting.`);
+    else if (what === "verify") { if (!line) line = say(""); line.textContent = `Checking the package: ${arg} blocks read`; }
+    else if (what === "loader") { line = null; say("Switching to update mode."); }
+    else if (what === "write") { if (!line) line = say(""); const pct = Math.min(100, Math.floor(arg * 100 / total)); line.textContent = `Writing [${"#".repeat(Math.floor(pct / 4)).padEnd(25, ".")}] ${pct}%`; }
+    else if (what === "reboot") { line = null; say("Restarting."); }
+    else if (what === "done") say(`Done. The FM-1 reports ${arg}.`, "ok");
+  };
+  writing = true; $("go").disabled = $("resume").disabled = true;
+  try {
+    const up = new Updater(access);
+    if (resume) {
+      if (await up.resume(pkg, step)) say("Done. Switch the FM-1 off and on if it has not restarted.", "ok");
+      else say("No FM-1 in update mode was found (or it stopped). Replug the cable and try again.", "bad");
+    } else await up.install(pkg, product, step);
+  } catch (e) { say((e.code ? "" : "Error: ") + e.message, "bad"); }
+  writing = false; $("go").disabled = $("resume").disabled = false;
+}
+$("go").addEventListener("click", () => run(false));
+$("resume").addEventListener("click", () => run(true));
+</script>
+</body>
+</html>
