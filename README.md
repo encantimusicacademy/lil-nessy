@@ -35,7 +35,7 @@ not the same sounds and have not been retuned by ear.
 ![switching on](docs/img/splash.png) ![STRING](docs/img/string.png) ![the field](docs/img/wide.png) ![LOOP](docs/img/loop.png)
 ![ARP](docs/img/arp.png) ![SEQ](docs/img/seq.png) ![BEND](docs/img/bend.png)
 
-> **Status: 0.10, simulator only.** Everything here runs in the host simulator and in the browser, from the same C
+> **Status: 0.10, not yet on hardware.** The package builds and passes its checks. Everything here runs in the host simulator and in the browser, from the same C
 > file that builds the firmware, and the tests below pass. It has **not been on an FM-1 yet**. The first install is
 > the first hardware test: read [First time on the hardware](#first-time-on-the-hardware) before you flash.
 
@@ -226,8 +226,8 @@ Things only an FM-1 can tell:
   or if a constant looks like a ROM address ([docs/RULES.md](docs/RULES.md)). Lil Nessy puts about 260 KB of the 336 KB
   pool to use (the echo, the canvas).
 - **The screen's speed.** A frame goes out every 40 ms, only the rows that changed.
-- **The package identity.** Lil Nessy uses `FM-1_96N`. The hub's list was not checked for a clash: look before you
-  publish, and change `BOARD_PREFIX` in `tools/build.py` if 96 is taken.
+- **The package identity.** Lil Nessy uses `FM-1_97N` (Pluckd KS: 96N). The hub's list was not checked for a clash: look before you
+  publish, and change `BOARD_PREFIX` in `tools/build.py` if 97 is taken.
 - **Newer FM-1s** (the UC25HQ80 flash, the newer screen) are handled by Dinghy 0.6.1's platform, which this is.
 
 If it does not start: hold **OCT-** while switching on for the USB rescue and install something else. An FM-1 that
@@ -242,7 +242,7 @@ pip3 install Pillow mido python-rtmidi numpy
 tools/get_toolchain.sh                      # JieLi's clang for the chip, to ~/.jieli/toolchain
 git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
     https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
-./build.sh                                  # -> build/lilnessy.fwsc (identity FM-1_960)
+./build.sh                                  # -> build/lilnessy.fwsc (identity FM-1_970)
 ./build.sh --release 0.5                    # -> build/lilnessy-0.5.fwsc
 web/build.sh                                # -> build/web/lil-nessy.html, with the package inside
 ```
