@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11
+
+- No more inharmonic tones above a bright note. A string runs at 1/2 to 1/32 of the sample rate, and its samples were
+  joined by straight lines: that left images of its partials, mirrored round 5.5, 11 and 22 kHz, clearest with PICK, a
+  high BRIGHT and several strings ringing. A half-band filter (`pk_up2`) takes them out. Below half a string's own
+  rate the sounds have the same level and tone as before.
+- A string that changes its grid while it glides does so without a step.
+
 ## 0.10
 
 - One voice is MONO, with portamento always on: every note glides from the one before, at GLIDE's speed. With 2 to 5

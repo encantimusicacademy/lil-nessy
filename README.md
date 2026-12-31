@@ -35,9 +35,10 @@ not the same sounds and have not been retuned by ear.
 ![switching on](docs/img/splash.png) ![STRING](docs/img/string.png) ![the field](docs/img/wide.png) ![LOOP](docs/img/loop.png)
 ![ARP](docs/img/arp.png) ![SEQ](docs/img/seq.png) ![BEND](docs/img/bend.png)
 
-> **Status: 0.10, not yet on hardware.** The package builds and passes its checks. Everything here runs in the host simulator and in the browser, from the same C
-> file that builds the firmware, and the tests below pass. It has **not been on an FM-1 yet**. The first install is
-> the first hardware test: read [First time on the hardware](#first-time-on-the-hardware) before you flash.
+> **Status: 0.11.** 0.10 has been installed on an FM-1 and plays. 0.11 changes the sound's last stage (see the
+> [changelog](CHANGELOG.md)) and has so far run in the host simulator and in the browser, from the same C file that
+> builds the firmware, where the tests below pass. Read [First time on the hardware](#first-time-on-the-hardware)
+> before you flash.
 
 ## Try it, then install it
 

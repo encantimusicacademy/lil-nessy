@@ -57,6 +57,27 @@ for d in range(1, 128):
     ms.append(max(ms[-1] + 1, round(5.0 * 1000.0 ** ((d - 1) / 126.0))))   # (no two alike)
 ms[0] = 0
 
+# The half-band filter that doubles a rate (pk_up2): two chains of all-passes, elliptic (Valenzuela and Constantinides,
+# 1983). Flat to 0.455 of the slower rate, where the grid's highest mode can lie; 63 dB down from 0.545 on, where the
+# first image can. Q30
+def halfband(n, tbw):
+    k = math.tan((1.0 - 2.0 * tbw) * math.pi / 4.0) ** 2
+    r = (1.0 - k * k) ** 0.25
+    e = 0.5 * (1.0 - r) / (1.0 + r)
+    q = e * (1.0 + e ** 4 * (2.0 + e ** 4 * (15.0 + 150.0 * e ** 4)))
+    out = []
+    for i in range(1, n + 1):
+        t = i * math.pi / (2 * n + 1)
+        num = sum((-1) ** j * q ** (j * (j + 1)) * math.sin((2 * j + 1) * t) for j in range(8)) * q ** 0.25
+        den = sum((-1) ** j * q ** (j * j) * math.cos(2 * j * t) for j in range(1, 8)) + 0.5
+        w = (num / den) ** 2
+        x = math.sqrt((1.0 - w * k) * (1.0 - w / k)) / (1.0 + w)
+        out.append((1.0 - x) / (1.0 + x))
+    return out
+
+
+hb = [round(a * 2.0 ** 30) for a in halfband(6, 0.0225)]
+
 # Just intonation: each style's twelve ratios up from the tonic, and how far each lies from the equal-tempered key it is
 # played on, in 1/4096 semitone. 5-LIM: the asymmetric five-limit scale. PYTHAG: three-limit, a chain of fifths from
 # five down to six up. 7-LIM: Kraig Grady's Centaur. HARMON: Wendy Carlos's harmonic scale, harmonics 16 .. 30.
@@ -85,6 +106,7 @@ print(table("PK_INVS1", inv))
 print(table("PK_GLIDE", gl))
 print(table("PK_XA", xa, "uint16_t", 12))
 print(table("PK_MS", ms, "uint16_t", 12))
+print(table("PK_HB", hb, "int32_t"))
 print(f"#define PK_NJI {len(JI)}u")
 print("static const char *const PK_JI_NAME[PK_NJI] = {" + ", ".join(f'"{n}"' for n, _ in JI) + "};")
 print("static const char *const PK_JI_RATIO[PK_NJI][12] = {")

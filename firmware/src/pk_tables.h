@@ -131,6 +131,9 @@ static const uint16_t PK_MS[128] = {
     1764, 1864, 1969, 2080, 2197, 2321, 2452, 2590, 2736, 2890, 3053, 3225,
     3406, 3598, 3801, 4015, 4242, 4481, 4733, 5000,
 };
+static const int32_t PK_HB[6] = {
+    97453568, 328359093, 578788373, 780035937, 922647176, 1026892417,
+};
 #define PK_NJI 5u
 static const char *const PK_JI_NAME[PK_NJI] = {"5-LIM", "PYTHAG", "7-LIM", "HARMON", "WTP"};
 static const char *const PK_JI_RATIO[PK_NJI][12] = {

@@ -75,6 +75,23 @@ def main():
             f = 440 * 2 ** ((note - 69) / 12)
             worst = max(worst, abs(1200 * np.log2(pitch(d[int(0.45 * FS):int(1.35 * FS), 0], f) / f)))
         check(worst < limit, f"{name}: within {worst:.2f} cents of equal temperament, low to high (limit {limit})")
+    # 1b. no images: a string that runs at 1 / 2^k of the rate leaves nothing mirrored round its own rate (pk_up2)
+    worst = -200.0
+    for name in ("STEEL", "FELT"):
+        for note in (28, 33, 45, 57, 69, 81):
+            d, _ = run(exe, f"100 midi 0xC0 {NAMES.index(name)} 0\n150 midi 0xB0 38 0\n300 midi 0x90 {note} 120\n1500 end\n")
+            x = d[int(0.4 * FS):int(1.4 * FS), 0]
+            m = np.abs(np.fft.rfft(x * np.blackman(len(x)), 2 * len(x)))
+            fr = np.fft.rfftfreq(2 * len(x), 1 / FS)
+            f0 = 440 * 2 ** ((note - 69) / 12)
+            lev = lambda f: m[np.searchsorted(fr, f - 4):np.searchsorted(fr, f + 4)].max()
+            at = [r + sgn * f0 for r in (1378.125, 2756.25, 5512.5, 11025, 22050) for sgn in (-1, 1) if 8 * f0 < r + sgn * f0 < 22040]
+            for f in at:                        # (a true partial may lie there: only what stands alone counts)
+                p = round(f / f0)
+                if f < 2500 or abs(f - p * f0) < 12:
+                    continue
+                worst = max(worst, 20 * np.log10(lev(f) / m.max()))
+    check(worst < -75, f"no images of the strings round their own rates: {worst:.0f} dB at the most (limit -75)")
     # 2. the peg, set before the note: an octave down and two up land on the octave
     prog = NAMES.index("MUSICBOX")
     for turn, semis in ((-12, -12), (24, 24)):

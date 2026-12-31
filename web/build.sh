@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Lil Nessy in a browser: firmware/src/lilnessy.c compiled to WebAssembly (no C library: web/web_host.c is the fake FM-1)
 # and baked into one page with the installer.
-#   [VERSION=0.10] web/build.sh   ->  build/web/lilnessy.wasm, build/web/lil-nessy.html
+#   [VERSION=0.11] web/build.sh   ->  build/web/lilnessy.wasm, build/web/lil-nessy.html
 # Needs clang with the wasm32 target and wasm-ld (LLVM 12 or later), and python3. If build/lilnessy*.fwsc exists
 # (./build.sh made it), the page carries it and installs it with one press; without it the page asks for the file.
 set -e
 cd "$(dirname "$0")/.."
-V="${VERSION:-0.10}"
+V="${VERSION:-0.11}"
 mkdir -p build/web
 clang --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin -Wall -Wno-unused-function \
     -DDINGHY_HOST -DLILNESSY_WEB '-Dsection(x)=' "-DAPP_VER=\"$V\"" -Ifirmware/hal -Ifirmware/src -Ifirmware/gen \

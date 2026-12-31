@@ -21,6 +21,9 @@
  *   - the voices share a budget of points a frame (pk_grid): a note struck into a full chord gets a coarser grid;
  *   - one multiply a point (two with stiffness), 32 x 32 -> 64 bit, and the losses a quarter of the time.
  *
+ * What a slow voice needs at the end: its samples brought up to 44.1 kHz without the images of its partials, which lie
+ * mirrored round every multiple of its own rate and belong to no string (pk_up2).
+ *
  * What a grid cannot do: grow (but a string can be moved to another: pk_regrid, for the portamento). It is cut for the pitch at the moment a note is struck (the note, the peg, and room
  * for TWANG, VIB and an upward RANGE), with lam2 as near 1 as it will go. From there the string can only be
  * slackened: lam2 falls, the pitch with it, down to nothing. And a slack grid is not a long string: its upper
@@ -82,6 +85,7 @@ typedef struct {
     int32_t slack;                              /* the pitch now over the grid's own, Q16: 65536 taut, less as it is let down */
     uint32_t age;
     int32_t energy, o_prev, panl, panr;
+    int32_t tail; uint32_t odivs, tdivs;        /* gone over to another rate: what is left on the old one's bus (pk_render) */
     /* for the screen: the string's shape, taken once a frame of the screen at a phase that creeps round the period */
     int32_t st_cnt;
     uint32_t st_T, snap_i;
@@ -607,6 +611,39 @@ static void pk_run(pk_voice_t *v, int32_t *tmp)
     }
 }
 
+/* From the voices' rates to the output's. Voices of one rate are summed on a bus; from the slowest up, each bus is
+ * doubled in rate and added to the next. Up to 0.10 a voice's samples were joined by straight lines, which leaves the
+ * images of its partials standing: a string at 11025 Hz put a tone at 11025 - f and 11025 + f for each partial f,
+ * going down when the note goes up. Here a half-band filter takes them out: two chains of three all-passes (PK_HB),
+ * which cost six multiplies an input sample and channel, however many voices there are. After it (1 2 1) / 4: the roll-off
+ * that the straight lines had below half the voice's rate, exactly, so the sounds keep the tone they were made with. */
+#define PK_BUSMAX (1 << 26)                     /* (the output clips at 1 << 24: room for the all-passes to overshoot) */
+typedef struct { int32_t x[2][4], z[2]; } pk_hb_t;
+static pk_hb_t pk_hb[6][2];                     /* [the rate, 1 / 2^k][left, right] */
+static int32_t pk_bus[6][2u * PK_SUB];          /* [0] is the output's */
+static uint8_t pk_bus_on[6];                    /* control intervals a bus still has something to say */
+
+static void pk_up2(pk_hb_t *h, const int32_t *in, int32_t *out, uint32_t n)   /* n frames; both interleaved L R */
+{
+    int32_t z0 = h->z[0], z1 = h->z[1];
+    uint32_t i, c;
+    for (i = 0; i < n; i++) {
+        int32_t y[2], x = in[2u * i];
+        if (x > PK_BUSMAX) x = PK_BUSMAX; else if (x < -PK_BUSMAX) x = -PK_BUSMAX;
+        for (c = 0; c < 2u; c++) {              /* y = x1 + a (x - y1), three times over; an output is the next one's input */
+            int32_t *s = h->x[c], a = x, b;
+            b = s[0] + (int32_t)(((int64_t)(a - s[1]) * PK_HB[c] + (1 << 29)) >> 30); s[0] = a; a = b;
+            b = s[1] + (int32_t)(((int64_t)(a - s[2]) * PK_HB[c + 2u] + (1 << 29)) >> 30); s[1] = a; a = b;
+            b = s[2] + (int32_t)(((int64_t)(a - s[3]) * PK_HB[c + 4u] + (1 << 29)) >> 30); s[2] = a; s[3] = b;
+            y[c] = b;
+        }
+        out[4u * i] += (y[0] + 2 * z1 + z0) >> 2;
+        out[4u * i + 2u] += (y[1] + 2 * y[0] + z1) >> 2;
+        z0 = y[0]; z1 = y[1];
+    }
+    h->z[0] = z0; h->z[1] = z1;
+}
+
 static int pk_quiet(void)
 {
     uint32_t i;
@@ -623,7 +660,8 @@ static void pk_init(void)
 /* n frames (a multiple of PK_SUB) added to out (L R, Q15) */
 static void pk_render(int32_t *out, uint32_t n, int32_t vol_q15)
 {
-    static int32_t mix[2u * PK_SUB], tmp[PK_SUB];
+    static int32_t tmp[PK_SUB];
+    int32_t *mix = pk_bus[0];
     uint32_t f, i, vi, loop_frames = pk_loop_frames(par[P_RATE]);
     uint32_t loop_inc = loop_frames ? (4294967295u / loop_frames) * PK_SUB : 0u;
     static const uint8_t TIME24[PK_TIMES] = {6, 8, 12, 18, 24, 36};   /* 1/16 1/8T 1/8 1/8D 1/4 1/4D: 24ths of a quarter */
@@ -651,11 +689,11 @@ static void pk_render(int32_t *out, uint32_t n, int32_t vol_q15)
 
         /* the portamento's speed: GLIDE too, but slower over its lower half (28 ms at 30, 2.5 s at 127; 0 is none) */
         k = par[P_GLIDE] ? (int32_t)PK_GLIDE[32u + (uint32_t)(par[P_GLIDE] & 127u) * 95u / 127u] : 65536;
-        for (i = 0; i < 2u * PK_SUB; i++) mix[i] = 0;
+        for (vi = 0; vi < 6u; vi++) for (i = 0; i < 2u * (PK_SUB >> vi); i++) pk_bus[vi][i] = 0;
         for (vi = 0; vi < PK_NV; vi++) {
             pk_voice_t *v = &pkv[vi];
-            uint32_t nv, step;
-            int32_t prev, pl, pr;
+            uint32_t nv;
+            int32_t *bus, prev, pl, pr;
             /* DETUNE: each string is off by an amount of its own, and wanders round it (a new place to go to every
              * 0.7 s, reached slowly). The first string is true, so MONO is in tune but for the wandering */
             if (pk_det_amp) {
@@ -679,26 +717,39 @@ static void pk_render(int32_t *out, uint32_t n, int32_t vol_q15)
             }
             pk_ctl(v, pk_bend, vib, loop_inc);
             pk_run(v, tmp);
-            nv = PK_SUB >> v->divs; step = 1u << v->divs;
-            prev = v->o_prev; pl = v->panl; pr = v->panr;
-            if (step == 1u) {
-                for (i = 0; i < PK_SUB; i++) {
-                    int32_t o = tmp[i] >> 9;
-                    mix[2u * i] += o * pl; mix[2u * i + 1u] += o * pr;
-                }
-                prev = tmp[PK_SUB - 1u];
-            } else {                            /* a slow voice: straight lines between its samples */
-                uint32_t j, q;
-                for (j = 0; j < nv; j++) {
-                    int32_t cur = tmp[j], d = (cur - prev) >> v->divs;
-                    for (q = 0; q < step; q++) {
-                        int32_t o = (prev + d * (int32_t)(q + 1u)) >> 9;
-                        mix[2u * (j * step + q)] += o * pl; mix[2u * (j * step + q) + 1u] += o * pr;
-                    }
-                    prev = cur;
-                }
+            pl = v->panl; pr = v->panr;
+            /* On another grid the voice may be at another rate, on another bus, and those are not equally late. What it
+             * last said dies away on the old one, and is taken off the new one: neither starts nor ends with a step */
+            if (v->divs != v->odivs) {
+                v->tail = v->odivs ? v->o_prev : 0; v->tdivs = v->odivs; v->odivs = v->divs;
             }
+            nv = PK_SUB >> v->divs; bus = pk_bus[v->divs]; prev = tmp[nv - 1u];
+            if (v->tail) {
+                int32_t to = v->tail > 512 || v->tail < -512 ? v->tail / 4 : 0, d = v->tail - to, *old = pk_bus[v->tdivs];
+                uint32_t sh = 5u - v->tdivs;
+                for (i = 0; i < PK_SUB >> v->tdivs; i++) {
+                    int32_t o = (v->tail - (d >> sh) * (int32_t)(i + 1u)) >> 9;
+                    old[2u * i] += o * pl; old[2u * i + 1u] += o * pr;
+                }
+                for (i = 0, sh = 5u - v->divs; i < nv; i++) tmp[i] -= v->tail - (d >> sh) * (int32_t)(i + 1u);
+                v->tail = to; pk_bus_on[v->tdivs] = 255;
+            }
+            for (i = 0; i < nv; i++) {
+                int32_t o = tmp[i] >> 9;
+                bus[2u * i] += o * pl; bus[2u * i + 1u] += o * pr;
+            }
+            pk_bus_on[v->divs] = 255;
             v->o_prev = prev;
+        }
+        for (i = 5; i; i--) {                   /* the slowest bus first; one that has gone quiet costs nothing */
+            if (!pk_bus_on[i]) continue;
+            pk_up2(&pk_hb[i][0], pk_bus[i], pk_bus[i - 1u], PK_SUB >> i);
+            pk_up2(&pk_hb[i][1], pk_bus[i] + 1, pk_bus[i - 1u] + 1, PK_SUB >> i);
+            if (i > 1u) pk_bus_on[i - 1u] = 255;
+            if (!--pk_bus_on[i]) {
+                static const pk_hb_t NONE;
+                pk_hb[i][0] = pk_hb[i][1] = NONE;
+            }
         }
 
         for (i = 0; i < PK_SUB; i++) {          /* the sum: DC out, DRIVE into a soft clip, the echo */
